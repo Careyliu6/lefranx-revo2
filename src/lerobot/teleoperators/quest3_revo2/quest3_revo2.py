@@ -78,6 +78,7 @@ class Quest3Revo2(Teleoperator):
         self._thread: threading.Thread | None = None
         self._receiver: _StrictTCPServerLineReceiver | None = None
         self._background_error: Exception | None = None
+        self._connection_generation = 0
         self._connection_cancelled = False
         self._connected = False
         self._calibrated = False
@@ -107,7 +108,8 @@ class Quest3Revo2(Teleoperator):
         with self._condition:
             return self._calibrated
 
-    def _prepare_fresh_connection(self) -> None:
+    def _prepare_fresh_connection(self) -> int:
+        self._connection_generation += 1
         self._stop_event = threading.Event()
         self._background_error = None
         self._connection_cancelled = False
@@ -120,6 +122,7 @@ class Quest3Revo2(Teleoperator):
         self._latest_landmark_ts_ns = None
         self._cached_action = None
         self._ema = ExponentialMovingAverage(self.config.ema_coefficient)
+        return self._connection_generation
 
     def _make_receiver(self) -> _StrictTCPServerLineReceiver:
         return _StrictTCPServerLineReceiver(
@@ -151,7 +154,7 @@ class Quest3Revo2(Teleoperator):
         with self._condition:
             if self._connected or self._thread is not None:
                 raise DeviceAlreadyConnectedError(f"{self} already connected")
-            self._prepare_fresh_connection()
+            generation = self._prepare_fresh_connection()
             receiver = self._make_receiver()
             self._receiver = receiver
             self._thread = threading.Thread(
@@ -167,22 +170,24 @@ class Quest3Revo2(Teleoperator):
                 not self._calibrated
                 and self._background_error is None
                 and not self._connection_cancelled
+                and generation == self._connection_generation
             ):
                 remaining_s = deadline - time.monotonic()
                 if remaining_s <= 0.0:
                     break
                 self._condition.wait(remaining_s)
 
-            background_error = self._background_error
-            calibrated = self._calibrated
-            connection_cancelled = self._connection_cancelled
+            owns_generation = generation == self._connection_generation
+            background_error = self._background_error if owns_generation else None
+            calibrated = self._calibrated if owns_generation else False
+            connection_cancelled = self._connection_cancelled or not owns_generation
             if calibrated and background_error is None and not connection_cancelled:
                 self._connected = True
                 return
 
-        self._stop_stream()
+        self._stop_stream(generation)
         with self._condition:
-            self._clear_disconnected_state()
+            self._clear_disconnected_state(generation)
 
         if background_error is not None:
             raise RuntimeError("Quest 3 input failed during connect/calibration") from background_error
@@ -307,10 +312,13 @@ class Quest3Revo2(Teleoperator):
         if feedback:
             raise ValueError("Quest3Revo2 feedback must be an empty mapping")
 
-    def _stop_stream(self) -> None:
-        self._stop_event.set()
-        receiver = self._receiver
-        thread = self._thread
+    def _stop_stream(self, expected_generation: int) -> None:
+        with self._condition:
+            if expected_generation != self._connection_generation:
+                return
+            self._stop_event.set()
+            receiver = self._receiver
+            thread = self._thread
         if receiver is not None:
             receiver.cancel_wait()
         if thread is not None and thread is not threading.current_thread():
@@ -318,12 +326,16 @@ class Quest3Revo2(Teleoperator):
         if receiver is not None:
             receiver.close()
         with self._condition:
+            if expected_generation != self._connection_generation:
+                return
             if self._receiver is receiver:
                 self._receiver = None
             if self._thread is thread:
                 self._thread = None
 
-    def _clear_disconnected_state(self) -> None:
+    def _clear_disconnected_state(self, expected_generation: int) -> None:
+        if expected_generation != self._connection_generation:
+            return
         self._connected = False
         self._calibrated = False
         self._zero = None
@@ -336,9 +348,10 @@ class Quest3Revo2(Teleoperator):
 
     def disconnect(self) -> None:
         with self._condition:
+            generation = self._connection_generation
             if self._thread is not None and not self._connected:
                 self._connection_cancelled = True
                 self._condition.notify_all()
-        self._stop_stream()
+        self._stop_stream(generation)
         with self._condition:
-            self._clear_disconnected_state()
+            self._clear_disconnected_state(generation)

@@ -207,6 +207,98 @@ def test_disconnect_promptly_cancels_connect_waiting_for_client_and_releases_por
         client.close()
 
 
+def test_old_cancelled_generation_cannot_clear_replacement_connection(monkeypatch) -> None:
+    port = unused_local_port()
+    teleop = Quest3Revo2(
+        make_test_config(
+            port,
+            connect_calibration_timeout_s=2.0,
+            landmark_stale_threshold_s=0.5,
+        )
+    )
+    original_clear = teleop._clear_disconnected_state
+    both_old_clears_started = threading.Event()
+    release_old_clears = threading.Event()
+    clear_count_lock = threading.Lock()
+    clear_count = 0
+
+    def delayed_clear(expected_generation: int) -> None:
+        nonlocal clear_count
+        with clear_count_lock:
+            clear_count += 1
+            if clear_count == 2:
+                both_old_clears_started.set()
+        teleop._condition.release()
+        try:
+            release_old_clears.wait()
+        finally:
+            teleop._condition.acquire()
+        original_clear(expected_generation)
+
+    monkeypatch.setattr(teleop, "_clear_disconnected_state", delayed_clear)
+    old_connect = ConnectCall(teleop)
+
+    def receiver_is_bound() -> bool:
+        receiver = teleop._receiver
+        if receiver is None:
+            return False
+        try:
+            return receiver.local_address == ("127.0.0.1", port)
+        except TransportClosedError:
+            return False
+
+    wait_until(receiver_is_bound)
+    disconnect_errors: list[BaseException] = []
+
+    def disconnect_old_generation() -> None:
+        try:
+            teleop.disconnect()
+        except BaseException as exc:
+            disconnect_errors.append(exc)
+
+    old_disconnect = threading.Thread(target=disconnect_old_generation, daemon=True)
+    old_disconnect.start()
+    replacement_client: VirtualHTSClient | None = None
+    try:
+        assert both_old_clears_started.wait(1.0)
+        assert teleop._thread is None
+
+        replacement_client = connect_with_frames(
+            teleop,
+            [make_open_frame(), make_open_frame()],
+            interval_s=0.015,
+        )
+        posed = bend_finger(make_open_frame(), "index", 0.5)
+        replacement_client.send(landmarks_line(posed))
+        wait_until(lambda: teleop.get_action()["right_index_proximal_joint.pos"] > 0.1)
+
+        release_old_clears.set()
+        old_connect.thread.join(1.0)
+        old_disconnect.join(1.0)
+
+        assert not old_connect.thread.is_alive()
+        assert not old_disconnect.is_alive()
+        assert disconnect_errors == []
+        assert isinstance(old_connect.error, RuntimeError)
+        assert "cancelled" in str(old_connect.error)
+        assert teleop.is_connected
+        assert teleop.is_calibrated
+        assert teleop.get_action()["right_index_proximal_joint.pos"] == pytest.approx(0.15)
+    finally:
+        release_old_clears.set()
+        old_connect.thread.join(3.0)
+        old_disconnect.join(3.0)
+        teleop.disconnect()
+        if replacement_client is not None:
+            replacement_client.close()
+
+    assert teleop._thread is None
+    assert not any(thread.name == "quest3-revo2-input" for thread in threading.enumerate())
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        probe.bind(("127.0.0.1", port))
+
+
 def test_startup_zero_requires_twenty_frames_and_half_second_receive_span() -> None:
     port = unused_local_port()
     teleop = Quest3Revo2(
