@@ -4,4 +4,3 @@ from .config_quest3_revo2 import Quest3Revo2Config
 from .quest3_revo2 import Quest3Revo2
 
 __all__ = ["Quest3Revo2", "Quest3Revo2Config"]
-
