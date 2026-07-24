@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 import pytest
 from hand_tracking_sdk import (
     ParseError,
+    TransportClosedError,
     TransportDisconnectedError,
     TransportTimeoutError,
 )
@@ -151,6 +152,59 @@ def test_features_connection_guards_and_calibration_cannot_be_bypassed() -> None
     with pytest.raises(ValueError, match="calibrate=False"):
         teleop.connect(calibrate=False)
     teleop.disconnect()
+
+
+def test_disconnect_promptly_cancels_connect_waiting_for_client_and_releases_port() -> None:
+    port = unused_local_port()
+    teleop = Quest3Revo2(
+        make_test_config(
+            port,
+            connect_calibration_timeout_s=2.0,
+            landmark_stale_threshold_s=0.5,
+        )
+    )
+    call = ConnectCall(teleop)
+
+    def receiver_is_bound() -> bool:
+        receiver = teleop._receiver
+        if receiver is None:
+            return False
+        try:
+            return receiver.local_address == ("127.0.0.1", port)
+        except TransportClosedError:
+            return False
+
+    wait_until(receiver_is_bound)
+    disconnect_thread = threading.Thread(target=teleop.disconnect, daemon=True)
+    disconnect_thread.start()
+    disconnect_thread.join(0.25)
+    call.thread.join(0.25)
+    disconnect_finished_promptly = not disconnect_thread.is_alive()
+    connect_finished_promptly = not call.thread.is_alive()
+
+    disconnect_thread.join(3.0)
+    call.thread.join(3.0)
+
+    assert disconnect_finished_promptly
+    assert connect_finished_promptly
+    assert isinstance(call.error, RuntimeError)
+    assert "cancelled" in str(call.error)
+    assert teleop._thread is None
+    assert not any(thread.name == "quest3-revo2-input" for thread in threading.enumerate())
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", port))
+
+    client = connect_with_frames(
+        teleop,
+        [make_open_frame(), make_open_frame()],
+        interval_s=0.015,
+    )
+    try:
+        assert teleop.is_connected
+        assert teleop.is_calibrated
+    finally:
+        teleop.disconnect()
+        client.close()
 
 
 def test_startup_zero_requires_twenty_frames_and_half_second_receive_span() -> None:

@@ -1,5 +1,6 @@
 """Strict Quest 3 TCP input and startup-calibrated Revo 2 teleoperator."""
 
+import socket
 import statistics
 import threading
 import time
@@ -15,6 +16,7 @@ from hand_tracking_sdk import (
     StreamOutput,
     TCPServerConfig,
     TCPServerLineReceiver,
+    TransportClosedError,
     TransportMode,
 )
 
@@ -32,9 +34,33 @@ _FLEXION_QUANTITY_INDICES = (0, 2, 3, 4, 5)
 class _StrictTCPServerLineReceiver(TCPServerLineReceiver):
     """Propagate timeout and disconnect instead of treating them as transient."""
 
+    def __init__(self, config: TCPServerConfig) -> None:
+        super().__init__(config)
+        self._cancel_requested = threading.Event()
+        self._lifecycle_lock = threading.Lock()
+
     def iter_lines(self) -> Iterator[str]:
-        while True:
-            yield self.recv_line()
+        while not self._cancel_requested.is_set():
+            line = self.recv_line()
+            if self._cancel_requested.is_set():
+                return
+            yield line
+
+    def cancel_wait(self) -> None:
+        """Wake a blocked SDK receive without waiting for its accept timeout."""
+        self._cancel_requested.set()
+        with self._lifecycle_lock:
+            try:
+                address = self.local_address
+            except TransportClosedError:
+                return
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as wake_socket:
+                wake_socket.connect(address)
+                wake_socket.sendall(b"\n")
+
+    def close(self) -> None:
+        with self._lifecycle_lock:
+            super().close()
 
 
 class Quest3Revo2(Teleoperator):
@@ -52,6 +78,7 @@ class Quest3Revo2(Teleoperator):
         self._thread: threading.Thread | None = None
         self._receiver: _StrictTCPServerLineReceiver | None = None
         self._background_error: Exception | None = None
+        self._connection_cancelled = False
         self._connected = False
         self._calibrated = False
         self._zero: tuple[float, ...] | None = None
@@ -83,6 +110,7 @@ class Quest3Revo2(Teleoperator):
     def _prepare_fresh_connection(self) -> None:
         self._stop_event = threading.Event()
         self._background_error = None
+        self._connection_cancelled = False
         self._connected = False
         self._calibrated = False
         self._zero = None
@@ -135,7 +163,11 @@ class Quest3Revo2(Teleoperator):
             self._thread.start()
 
             deadline = time.monotonic() + self.config.connect_calibration_timeout_s
-            while not self._calibrated and self._background_error is None:
+            while (
+                not self._calibrated
+                and self._background_error is None
+                and not self._connection_cancelled
+            ):
                 remaining_s = deadline - time.monotonic()
                 if remaining_s <= 0.0:
                     break
@@ -143,7 +175,8 @@ class Quest3Revo2(Teleoperator):
 
             background_error = self._background_error
             calibrated = self._calibrated
-            if calibrated and background_error is None:
+            connection_cancelled = self._connection_cancelled
+            if calibrated and background_error is None and not connection_cancelled:
                 self._connected = True
                 return
 
@@ -153,6 +186,8 @@ class Quest3Revo2(Teleoperator):
 
         if background_error is not None:
             raise RuntimeError("Quest 3 input failed during connect/calibration") from background_error
+        if connection_cancelled:
+            raise RuntimeError("Quest 3 connection/calibration cancelled by disconnect")
         timeout = TimeoutError("Fresh open-hand calibration deadline expired")
         raise RuntimeError("Quest 3 connection/calibration timed out") from timeout
 
@@ -277,9 +312,11 @@ class Quest3Revo2(Teleoperator):
         receiver = self._receiver
         thread = self._thread
         if receiver is not None:
-            receiver.close()
+            receiver.cancel_wait()
         if thread is not None and thread is not threading.current_thread():
             thread.join()
+        if receiver is not None:
+            receiver.close()
         with self._condition:
             if self._receiver is receiver:
                 self._receiver = None
@@ -298,6 +335,10 @@ class Quest3Revo2(Teleoperator):
         self._background_error = None
 
     def disconnect(self) -> None:
+        with self._condition:
+            if self._thread is not None and not self._connected:
+                self._connection_cancelled = True
+                self._condition.notify_all()
         self._stop_stream()
         with self._condition:
             self._clear_disconnected_state()
