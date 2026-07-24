@@ -39,27 +39,37 @@ class _StrictTCPServerLineReceiver(TCPServerLineReceiver):
         super().__init__(config)
         self._cancel_requested = threading.Event()
         self._lifecycle_lock = threading.Lock()
-        self._disconnect_had_partial_bytes = False
+        self._recv_had_disconnect = False
+        self._recv_had_partial_disconnect = False
 
     def iter_lines(self) -> Iterator[str]:
         telemetry_started = False
         while not self._cancel_requested.is_set():
-            self._disconnect_had_partial_bytes = False
+            self._recv_had_disconnect = False
+            self._recv_had_partial_disconnect = False
             try:
                 line = self.recv_line()
             except TransportDisconnectedError:
-                if telemetry_started or self._disconnect_had_partial_bytes:
+                if telemetry_started or self._recv_had_partial_disconnect:
                     raise
                 continue
-            if self._disconnect_had_partial_bytes:
+            if self._recv_had_partial_disconnect:
                 raise TransportDisconnectedError("TCP client disconnected with incomplete data.")
+            if telemetry_started and self._recv_had_disconnect:
+                raise TransportDisconnectedError("TCP client disconnected.")
             if self._cancel_requested.is_set():
                 return
             telemetry_started = True
             yield line
 
+    def _drain_ready_client(self, client_socket: socket.socket) -> bool:
+        disconnected = super()._drain_ready_client(client_socket)
+        if disconnected:
+            self._recv_had_disconnect = True
+        return disconnected
+
     def _close_client_socket(self, client_socket: socket.socket) -> None:
-        self._disconnect_had_partial_bytes |= bool(self._client_buffers.get(client_socket))
+        self._recv_had_partial_disconnect |= bool(self._client_buffers.get(client_socket))
         super()._close_client_socket(client_socket)
 
     def cancel_wait(self) -> None:
