@@ -33,26 +33,32 @@ _FLEXION_QUANTITY_INDICES = (0, 2, 3, 4, 5)
 
 
 class _StrictTCPServerLineReceiver(TCPServerLineReceiver):
-    """Propagate timeout and disconnect instead of treating them as transient."""
+    """Treat only empty pre-telemetry disconnects as transient."""
 
     def __init__(self, config: TCPServerConfig) -> None:
         super().__init__(config)
         self._cancel_requested = threading.Event()
         self._lifecycle_lock = threading.Lock()
+        self._disconnect_had_partial_bytes = False
 
     def iter_lines(self) -> Iterator[str]:
         telemetry_started = False
         while not self._cancel_requested.is_set():
+            self._disconnect_had_partial_bytes = False
             try:
                 line = self.recv_line()
             except TransportDisconnectedError:
-                if telemetry_started:
+                if telemetry_started or self._disconnect_had_partial_bytes:
                     raise
                 continue
             if self._cancel_requested.is_set():
                 return
             telemetry_started = True
             yield line
+
+    def _close_client_socket(self, client_socket: socket.socket) -> None:
+        self._disconnect_had_partial_bytes |= bool(self._client_buffers.get(client_socket))
+        super()._close_client_socket(client_socket)
 
     def cancel_wait(self) -> None:
         """Wake a blocked SDK receive without waiting for its accept timeout."""

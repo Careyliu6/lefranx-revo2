@@ -52,6 +52,10 @@ class VirtualHTSClient:
         assert self.socket is not None
         self.socket.sendall((line + "\n").encode())
 
+    def send_partial(self, payload: bytes) -> None:
+        assert self.socket is not None
+        self.socket.sendall(payload)
+
     def close(self) -> None:
         if self.socket is not None:
             self.socket.close()
@@ -454,6 +458,26 @@ def test_empty_vr_preflight_disconnect_is_ignored_before_telemetry() -> None:
         call.join_success()
         assert teleop.is_connected
         assert teleop.is_calibrated
+    finally:
+        teleop.disconnect()
+        client.close()
+
+
+def test_partial_vr_preflight_disconnect_is_terminal() -> None:
+    port = unused_local_port()
+    teleop = Quest3Revo2(make_test_config(port))
+    call = ConnectCall(teleop)
+    wait_until(lambda: teleop._receiver is not None)
+
+    client = VirtualHTSClient(port)
+    try:
+        client.connect()
+        client.send_partial(b"Right wrist:, 0")
+        client.close()
+        call.thread.join(0.25)
+        assert not call.thread.is_alive()
+        assert isinstance(call.error, RuntimeError)
+        assert isinstance(call.error.__cause__, TransportDisconnectedError)
     finally:
         teleop.disconnect()
         client.close()
