@@ -79,6 +79,28 @@ def test_send_action_clips_active_joints_and_updates_mimic_joint_states(robot):
     )[0] == pytest.approx(1.41 * 1.155)
 
 
+def test_non_finite_last_action_field_leaves_all_joint_states_unchanged(robot):
+    robot.connect()
+    initial_action = dict(zip(PUBLIC_TO_URDF_JOINT, (0.1, 0.2, 0.3, 0.4, 0.5, 0.6), strict=True))
+    robot.send_action(initial_action)
+    pybullet, client_id, body_id = robot._require_connected()
+    all_joint_indices = robot.active_joint_indices | robot.mimic_joint_indices
+
+    def joint_positions() -> dict[str, float]:
+        return {
+            name: pybullet.getJointState(body_id, index, physicsClientId=client_id)[0]
+            for name, index in all_joint_indices.items()
+        }
+
+    before = joint_positions()
+    invalid_action = dict(zip(PUBLIC_TO_URDF_JOINT, (0.7, 0.8, 0.9, 1.0, 1.1, float("nan")), strict=True))
+
+    with pytest.raises(ValueError):
+        robot.send_action(invalid_action)
+
+    assert joint_positions() == before
+
+
 def test_observation_reads_active_joint_values_in_the_public_order(robot):
     robot.connect()
     expected = dict(zip(PUBLIC_TO_URDF_JOINT, (0.1, 0.2, 0.3, 0.4, 0.5, 0.6), strict=True))

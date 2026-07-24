@@ -115,14 +115,15 @@ class Revo2URDFRobot(Robot):
             if not math.isfinite(value):
                 raise ValueError(f"Action value for {field} must be finite")
             lower, upper = ACTIVE_JOINTS[joint_name].limits
-            clipped_value = min(max(value, lower), upper)
+            sent_action[field] = min(max(value, lower), upper)
+
+        for field, joint_name in PUBLIC_TO_URDF_JOINT.items():
             pybullet.resetJointState(
                 body_id,
                 self.active_joint_indices[joint_name],
-                clipped_value,
+                sent_action[field],
                 physicsClientId=client_id,
             )
-            sent_action[field] = clipped_value
 
         for mimic in MIMIC_JOINTS:
             source_field = f"{mimic.source_joint}.pos"

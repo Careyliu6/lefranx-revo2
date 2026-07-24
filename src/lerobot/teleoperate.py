@@ -80,10 +80,10 @@ from lerobot.teleoperators import (  # noqa: F401
     homunculus,
     koch_leader,
     make_teleoperator_from_config,
-    quest3_revo2,
     so100_leader,
     so101_leader,
 )
+from lerobot.teleoperators.quest3_revo2.config_quest3_revo2 import Quest3Revo2Config  # noqa: F401
 from lerobot.utils.robot_utils import busy_wait
 from lerobot.utils.utils import init_logging, move_cursor_up
 from lerobot.utils.visualization_utils import _init_rerun, log_rerun_data

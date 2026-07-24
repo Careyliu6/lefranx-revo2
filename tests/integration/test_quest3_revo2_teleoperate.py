@@ -16,10 +16,12 @@ import pytest
 from lerobot.robots.revo2_urdf import Revo2URDFConfig, Revo2URDFRobot
 from lerobot.robots.revo2_urdf.model import PUBLIC_ACTION_FIELDS
 from lerobot.teleoperate import teleop_loop
-from lerobot.teleoperators.quest3_revo2 import Quest3Revo2, Quest3Revo2Config
+from lerobot.teleoperators.quest3_revo2.config_quest3_revo2 import Quest3Revo2Config
+from lerobot.teleoperators.quest3_revo2.quest3_revo2 import Quest3Revo2
 from tests.teleoperators.quest3_revo2.conftest import bend_finger, landmarks_line, make_open_frame, wrist_line
 
 REPOSITORY_ROOT = Path(__file__).parents[2]
+WORKSPACE_ROOT = REPOSITORY_ROOT.parents[1]
 
 
 class _VirtualHTSClient:
@@ -96,6 +98,10 @@ def _wait_for_nonzero_index_action(teleop: Quest3Revo2) -> dict[str, float]:
 
 def test_normal_teleoperate_import_registers_quest3_revo2_config_types(tmp_path) -> None:
     script = """
+import sys
+
+sys.modules['hand_tracking_sdk'] = None
+
 from lerobot.robots.config import RobotConfig
 from lerobot.teleoperators.config import TeleoperatorConfig
 import lerobot.teleoperate
@@ -198,11 +204,26 @@ def test_quest3_revo2_extra_and_wheel_are_self_contained(tmp_path) -> None:
 import sys
 from pathlib import Path
 
-repository = Path({str(REPOSITORY_ROOT)!r}).resolve()
-assert all(not Path(path).resolve().is_relative_to(repository) for path in sys.path if path)
+workspace = Path({str(WORKSPACE_ROOT)!r}).resolve()
+unpacked = Path({str(unpacked)!r}).resolve()
+non_workspace_paths = [
+    path
+    for path in sys.path
+    if path
+    and not Path(path).resolve().is_relative_to(workspace)
+    and Path(path).resolve() != unpacked
+]
+sys.path[:] = [str(unpacked), *non_workspace_paths]
+assert all(not Path(path).resolve().is_relative_to(workspace) for path in sys.path if path)
 
 import lerobot
-assert Path(lerobot.__file__).resolve().is_relative_to(Path({str(unpacked)!r}).resolve())
+assert Path(lerobot.__file__).resolve().is_relative_to(unpacked)
+from lerobot.teleoperators.config import TeleoperatorConfig
+import lerobot.teleoperate
+
+assert Path(lerobot.teleoperate.__file__).resolve().is_relative_to(unpacked)
+assert TeleoperatorConfig.get_choice_class('quest3_revo2').__name__ == 'Quest3Revo2Config'
+assert 'hand_tracking_sdk' not in sys.modules
 from lerobot.robots.revo2_urdf import Revo2URDFConfig, Revo2URDFRobot
 
 robot = Revo2URDFRobot(Revo2URDFConfig(use_gui=False))
