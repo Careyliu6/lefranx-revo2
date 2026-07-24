@@ -432,6 +432,33 @@ def test_left_hand_packets_are_ignored_until_right_hand_calibrates() -> None:
     client.close()
 
 
+def test_empty_vr_preflight_disconnect_is_ignored_before_telemetry() -> None:
+    port = unused_local_port()
+    teleop = Quest3Revo2(make_test_config(port))
+    call = ConnectCall(teleop)
+    wait_until(lambda: teleop._receiver is not None)
+
+    preflight = VirtualHTSClient(port)
+    preflight.connect()
+    preflight.close()
+    time.sleep(0.02)
+    assert call.thread.is_alive()
+
+    client = VirtualHTSClient(port)
+    try:
+        client.connect()
+        client.send(wrist_line())
+        client.send(landmarks_line(make_open_frame()))
+        time.sleep(0.015)
+        client.send(landmarks_line(make_open_frame()))
+        call.join_success()
+        assert teleop.is_connected
+        assert teleop.is_calibrated
+    finally:
+        teleop.disconnect()
+        client.close()
+
+
 def test_stale_landmark_failure_is_chained_from_strict_read_timeout() -> None:
     port = unused_local_port()
     teleop = Quest3Revo2(

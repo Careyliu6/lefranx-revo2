@@ -17,6 +17,7 @@ from hand_tracking_sdk import (
     TCPServerConfig,
     TCPServerLineReceiver,
     TransportClosedError,
+    TransportDisconnectedError,
     TransportMode,
 )
 
@@ -40,10 +41,17 @@ class _StrictTCPServerLineReceiver(TCPServerLineReceiver):
         self._lifecycle_lock = threading.Lock()
 
     def iter_lines(self) -> Iterator[str]:
+        telemetry_started = False
         while not self._cancel_requested.is_set():
-            line = self.recv_line()
+            try:
+                line = self.recv_line()
+            except TransportDisconnectedError:
+                if telemetry_started:
+                    raise
+                continue
             if self._cancel_requested.is_set():
                 return
+            telemetry_started = True
             yield line
 
     def cancel_wait(self) -> None:
