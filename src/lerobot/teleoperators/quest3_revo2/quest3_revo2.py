@@ -51,6 +51,8 @@ class _StrictTCPServerLineReceiver(TCPServerLineReceiver):
                 if telemetry_started or self._disconnect_had_partial_bytes:
                     raise
                 continue
+            if self._disconnect_had_partial_bytes:
+                raise TransportDisconnectedError("TCP client disconnected with incomplete data.")
             if self._cancel_requested.is_set():
                 return
             telemetry_started = True

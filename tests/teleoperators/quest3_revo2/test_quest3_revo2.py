@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 import pytest
 from hand_tracking_sdk import (
     ParseError,
+    TCPServerConfig,
     TransportClosedError,
     TransportDisconnectedError,
     TransportTimeoutError,
@@ -16,7 +17,10 @@ from hand_tracking_sdk import (
 from lerobot.errors import DeviceAlreadyConnectedError, DeviceNotConnectedError
 from lerobot.robots.revo2_urdf.model import PUBLIC_ACTION_FIELDS
 from lerobot.teleoperators.quest3_revo2.config_quest3_revo2 import Quest3Revo2Config
-from lerobot.teleoperators.quest3_revo2.quest3_revo2 import Quest3Revo2
+from lerobot.teleoperators.quest3_revo2.quest3_revo2 import (
+    Quest3Revo2,
+    _StrictTCPServerLineReceiver,
+)
 from lerobot.teleoperators.quest3_revo2.retargeting import RetargetingGeometryError
 
 from .conftest import (
@@ -481,6 +485,41 @@ def test_partial_vr_preflight_disconnect_is_terminal() -> None:
     finally:
         teleop.disconnect()
         client.close()
+
+
+def test_partial_client_disconnect_is_terminal_before_another_client_line() -> None:
+    port = unused_local_port()
+    receiver = _StrictTCPServerLineReceiver(
+        TCPServerConfig(host="127.0.0.1", port=port, accept_timeout_s=0.5, read_timeout_s=0.5)
+    )
+    receiver.open()
+    partial_client = VirtualHTSClient(port)
+    complete_client = VirtualHTSClient(port)
+    try:
+        partial_client.connect()
+        complete_client.connect()
+        receiver._accept_ready_clients()
+        assert len(receiver._client_sockets) == 2
+        partial_client.send_partial(b"Right wrist:, 0")
+        time.sleep(0.02)
+        assert partial_client.socket is not None
+        partial_client_address = partial_client.socket.getsockname()
+        partial_socket = next(
+            socket_ for socket_ in receiver._client_sockets if socket_.getpeername() == partial_client_address
+        )
+        assert not receiver._drain_ready_client(partial_socket)
+        assert receiver._client_buffers[partial_socket] == b"Right wrist:, 0"
+
+        complete_client.send("complete")
+        partial_client.close()
+        time.sleep(0.02)
+
+        with pytest.raises(TransportDisconnectedError):
+            next(receiver.iter_lines())
+    finally:
+        receiver.close()
+        partial_client.close()
+        complete_client.close()
 
 
 def test_stale_landmark_failure_is_chained_from_strict_read_timeout() -> None:
