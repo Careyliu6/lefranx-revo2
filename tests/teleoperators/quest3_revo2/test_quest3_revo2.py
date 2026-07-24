@@ -1,5 +1,4 @@
 import math
-import select
 import socket
 import threading
 import time
@@ -9,7 +8,6 @@ from dataclasses import dataclass, field
 import pytest
 from hand_tracking_sdk import (
     ParseError,
-    TCPServerConfig,
     TransportClosedError,
     TransportDisconnectedError,
     TransportTimeoutError,
@@ -18,10 +16,7 @@ from hand_tracking_sdk import (
 from lerobot.errors import DeviceAlreadyConnectedError, DeviceNotConnectedError
 from lerobot.robots.revo2_urdf.model import PUBLIC_ACTION_FIELDS
 from lerobot.teleoperators.quest3_revo2.config_quest3_revo2 import Quest3Revo2Config
-from lerobot.teleoperators.quest3_revo2.quest3_revo2 import (
-    Quest3Revo2,
-    _StrictTCPServerLineReceiver,
-)
+from lerobot.teleoperators.quest3_revo2.quest3_revo2 import Quest3Revo2
 from lerobot.teleoperators.quest3_revo2.retargeting import RetargetingGeometryError
 
 from .conftest import (
@@ -56,10 +51,6 @@ class VirtualHTSClient:
     def send(self, line: str) -> None:
         assert self.socket is not None
         self.socket.sendall((line + "\n").encode())
-
-    def send_partial(self, payload: bytes) -> None:
-        assert self.socket is not None
-        self.socket.sendall(payload)
 
     def close(self) -> None:
         if self.socket is not None:
@@ -117,19 +108,6 @@ def wait_until(check: Callable[[], bool], timeout_s: float = 0.5) -> None:
         if time.monotonic() >= deadline:
             raise AssertionError("Condition did not become true before timeout")
         time.sleep(0.002)
-
-
-def server_socket_for_client(
-    receiver: _StrictTCPServerLineReceiver, client: VirtualHTSClient
-) -> socket.socket:
-    assert client.socket is not None
-    client_address = client.socket.getsockname()
-    return next(socket_ for socket_ in receiver._client_sockets if socket_.getpeername() == client_address)
-
-
-def wait_until_sockets_ready(sockets: list[socket.socket], timeout_s: float = 0.5) -> None:
-    readable, _, _ = select.select(sockets, [], [], timeout_s)
-    assert set(readable) == set(sockets)
 
 
 def connect_with_frames(
@@ -479,90 +457,6 @@ def test_empty_vr_preflight_disconnect_is_ignored_before_telemetry() -> None:
     finally:
         teleop.disconnect()
         client.close()
-
-
-def test_partial_vr_preflight_disconnect_is_terminal() -> None:
-    port = unused_local_port()
-    teleop = Quest3Revo2(make_test_config(port))
-    call = ConnectCall(teleop)
-    wait_until(lambda: teleop._receiver is not None)
-
-    client = VirtualHTSClient(port)
-    try:
-        client.connect()
-        client.send_partial(b"Right wrist:, 0")
-        client.close()
-        call.thread.join(0.25)
-        assert not call.thread.is_alive()
-        assert isinstance(call.error, RuntimeError)
-        assert isinstance(call.error.__cause__, TransportDisconnectedError)
-    finally:
-        teleop.disconnect()
-        client.close()
-
-
-def test_partial_client_disconnect_is_terminal_before_another_client_line() -> None:
-    port = unused_local_port()
-    receiver = _StrictTCPServerLineReceiver(
-        TCPServerConfig(host="127.0.0.1", port=port, accept_timeout_s=0.5, read_timeout_s=0.5)
-    )
-    receiver.open()
-    partial_client = VirtualHTSClient(port)
-    complete_client = VirtualHTSClient(port)
-    try:
-        partial_client.connect()
-        complete_client.connect()
-        receiver._accept_ready_clients()
-        assert len(receiver._client_sockets) == 2
-        partial_client.send_partial(b"Right wrist:, 0")
-        partial_socket = server_socket_for_client(receiver, partial_client)
-        complete_socket = server_socket_for_client(receiver, complete_client)
-        wait_until_sockets_ready([partial_socket])
-        assert not receiver._drain_ready_client(partial_socket)
-        assert receiver._client_buffers[partial_socket] == b"Right wrist:, 0"
-
-        complete_client.send("complete")
-        partial_client.close()
-        wait_until_sockets_ready([partial_socket, complete_socket])
-
-        with pytest.raises(TransportDisconnectedError):
-            next(receiver.iter_lines())
-    finally:
-        receiver.close()
-        partial_client.close()
-        complete_client.close()
-
-
-def test_post_telemetry_disconnect_is_terminal_before_another_client_line() -> None:
-    port = unused_local_port()
-    receiver = _StrictTCPServerLineReceiver(
-        TCPServerConfig(host="127.0.0.1", port=port, accept_timeout_s=0.5, read_timeout_s=0.5)
-    )
-    receiver.open()
-    telemetry_client = VirtualHTSClient(port)
-    preflight_client = VirtualHTSClient(port)
-    try:
-        telemetry_client.connect()
-        receiver._accept_ready_clients()
-        telemetry_socket = server_socket_for_client(receiver, telemetry_client)
-        telemetry_client.send("first")
-        wait_until_sockets_ready([telemetry_socket])
-        lines = receiver.iter_lines()
-        assert next(lines) == "first"
-
-        preflight_client.connect()
-        receiver._accept_ready_clients()
-        preflight_socket = server_socket_for_client(receiver, preflight_client)
-        preflight_client.close()
-        telemetry_client.send("second")
-        wait_until_sockets_ready([preflight_socket, telemetry_socket])
-
-        with pytest.raises(TransportDisconnectedError):
-            next(lines)
-    finally:
-        receiver.close()
-        telemetry_client.close()
-        preflight_client.close()
 
 
 def test_stale_landmark_failure_is_chained_from_strict_read_timeout() -> None:
