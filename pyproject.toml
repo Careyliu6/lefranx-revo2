@@ -107,6 +107,7 @@ gamepad = ["lerobot[pygame-dep]", "hidapi>=0.14.0"]
 hopejr = ["lerobot[feetech]", "lerobot[pygame-dep]"]
 lekiwi = ["lerobot[feetech]", "pyzmq>=26.2.1"]
 kinematics = ["lerobot[placo-dep]"]
+quest3-revo2 = ["hand-tracking-sdk==1.1.0", "pybullet==3.2.7"]
 intelrealsense = [
     "pyrealsense2>=2.55.1.6486 ; sys_platform != 'darwin'",
     "pyrealsense2-macosx>=2.54 ; sys_platform == 'darwin'",
@@ -142,6 +143,7 @@ all = [
     "lerobot[hopejr]",
     "lerobot[lekiwi]",
     "lerobot[kinematics]",
+    "lerobot[quest3-revo2]",
     "lerobot[intelrealsense]",
     "lerobot[pi0]",
     "lerobot[smolvla]",
@@ -169,6 +171,9 @@ lerobot-train="lerobot.scripts.train:main"
 # ---------------- Tool Configurations ----------------
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"lerobot.robots.revo2_urdf" = ["assets/revo2_right/**"]
 
 [tool.ruff]
 target-version = "py310"
