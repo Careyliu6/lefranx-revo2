@@ -1,3 +1,4 @@
+import asyncio
 import gc
 import weakref
 from collections import deque
@@ -88,6 +89,34 @@ class _FakeSDK:
             raise self.close_error
 
 
+class _RunningLoopClient(_FakeClient):
+    def get_motor_status(self, slave_id: int):
+        asyncio.get_running_loop()
+        return super().get_motor_status(slave_id)
+
+    def set_finger_positions_and_speeds(
+        self, slave_id: int, positions: list[int], speeds: list[int]
+    ):
+        asyncio.get_running_loop()
+        return super().set_finger_positions_and_speeds(slave_id, positions, speeds)
+
+
+class _RunningLoopSDK(_FakeSDK):
+    def modbus_open(self, port: str, baudrate: object):
+        asyncio.get_running_loop()
+        return self._open(port, baudrate)
+
+    async def _open(self, port: str, baudrate: object) -> _RunningLoopClient:
+        self.recorder.open_calls.append((port, baudrate))
+        client = _RunningLoopClient(self.recorder, self.statuses, read_error=self.read_error)
+        self.recorder.client_ref = weakref.ref(client)
+        return client
+
+    def modbus_close(self, client: _FakeClient):
+        asyncio.get_running_loop()
+        return super().modbus_close(client)
+
+
 def _status(
     positions: list[int] | None = None, states: list[object] | None = None
 ) -> tuple[list[int], list[object]]:
@@ -110,6 +139,20 @@ def test_driver_uses_exact_modbus_transport_and_serializes_sdk_calls() -> None:
     assert sdk.recorder.write_calls == [(127, [0, 250, 500, 750, 1000, 1], [500] * 6)]
     assert sdk.recorder.close_calls == 1
     assert driver.is_closed
+
+
+def test_driver_invokes_native_sdk_functions_inside_running_event_loop() -> None:
+    sdk = _RunningLoopSDK([_status()])
+    driver = Revo2SDKDriver(sdk)
+
+    driver.connect("/dev/ttyACM0", 460800)
+    driver.read_motor_status(127)
+    driver.write_positions(127, [0] * 6, 500)
+    driver.close()
+
+    assert sdk.recorder.read_calls == [127]
+    assert sdk.recorder.write_calls == [(127, [0] * 6, [500] * 6)]
+    assert sdk.recorder.close_calls == 1
 
 
 def test_driver_releases_native_status_immediately_after_copying() -> None:

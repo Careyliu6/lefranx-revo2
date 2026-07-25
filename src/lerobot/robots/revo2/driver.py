@@ -47,13 +47,19 @@ class Revo2SDKDriver:
             raise RuntimeError("BrainCo SDK event loop is closed")
         return self._loop.run_until_complete(awaitable)
 
+    async def _invoke_sdk(self, function: Any, *args: Any) -> Any:
+        return await function(*args)
+
+    def _run_sdk(self, function: Any, *args: Any) -> Any:
+        return self._run(self._invoke_sdk(function, *args))
+
     def connect(self, port: str, baudrate: int) -> None:
         if self._client is not None or self._loop is not None:
             raise RuntimeError("BrainCo SDK driver already used")
         self._loop = asyncio.new_event_loop()
         baudrate_enum = getattr(self._sdk.Baudrate, _BAUDRATE_ENUM_NAMES[baudrate])
         try:
-            self._client = self._run(self._sdk.modbus_open(port, baudrate_enum))
+            self._client = self._run_sdk(self._sdk.modbus_open, port, baudrate_enum)
         except BaseException:
             self._loop.close()
             self._loop = None
@@ -65,7 +71,7 @@ class Revo2SDKDriver:
         return self._client
 
     def read_motor_status(self, slave_id: int) -> Revo2MotorStatus:
-        native_status = self._run(self._require_client().get_motor_status(slave_id))
+        native_status = self._run_sdk(self._require_client().get_motor_status, slave_id)
         try:
             positions = tuple(native_status.positions)
             states = tuple(int(state.int_value) for state in native_status.states)
@@ -76,12 +82,11 @@ class Revo2SDKDriver:
 
     def write_positions(self, slave_id: int, positions: Sequence[int], speed: int) -> None:
         copied_positions = list(positions)
-        self._run(
-            self._require_client().set_finger_positions_and_speeds(
-                slave_id,
-                copied_positions,
-                [speed] * len(copied_positions),
-            )
+        self._run_sdk(
+            self._require_client().set_finger_positions_and_speeds,
+            slave_id,
+            copied_positions,
+            [speed] * len(copied_positions),
         )
 
     def close(self) -> None:
@@ -93,7 +98,7 @@ class Revo2SDKDriver:
         close_error: BaseException | None = None
         try:
             if client is not None:
-                self._run(self._sdk.modbus_close(client))
+                self._run_sdk(self._sdk.modbus_close, client)
         except BaseException as exc:
             close_error = exc
         finally:
