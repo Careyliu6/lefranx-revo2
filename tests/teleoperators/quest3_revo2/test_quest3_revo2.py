@@ -270,7 +270,8 @@ def test_old_cancelled_generation_cannot_clear_replacement_connection(monkeypatc
         )
         posed = bend_finger(make_open_frame(), "index", 0.5)
         replacement_client.send(landmarks_line(posed))
-        wait_until(lambda: teleop.get_action()["right_index_proximal_joint.pos"] > 0.1)
+        expected = 0.3 * 0.5 * (1.41 * 0.9) / math.radians(110.0)
+        wait_until(lambda: teleop.get_action()["right_index_proximal_joint.pos"] > expected * 0.9)
 
         release_old_clears.set()
         old_connect.thread.join(1.0)
@@ -283,7 +284,7 @@ def test_old_cancelled_generation_cannot_clear_replacement_connection(monkeypatc
         assert "cancelled" in str(old_connect.error)
         assert teleop.is_connected
         assert teleop.is_calibrated
-        assert teleop.get_action()["right_index_proximal_joint.pos"] == pytest.approx(0.15)
+        assert teleop.get_action()["right_index_proximal_joint.pos"] == pytest.approx(expected)
     finally:
         release_old_clears.set()
         old_connect.thread.join(3.0)
@@ -347,25 +348,28 @@ def test_wrist_only_updates_do_not_advance_calibration_or_ema_and_actions_are_ca
     try:
         posed = bend_finger(make_open_frame(), "index", 0.5)
         client.send(landmarks_line(posed))
+        raw_target = 0.5 * (1.41 * 0.9) / math.radians(110.0)
+        expected_first = 0.3 * raw_target
         wait_until(
-            lambda: teleop.get_action()["right_index_proximal_joint.pos"] > 0.1
+            lambda: teleop.get_action()["right_index_proximal_joint.pos"] > expected_first * 0.9
         )
         first = teleop.get_action()
         second = teleop.get_action()
         assert first == pytest.approx(second)
         assert first is not second
-        assert first["right_index_proximal_joint.pos"] == pytest.approx(0.15)
+        assert first["right_index_proximal_joint.pos"] == pytest.approx(expected_first)
 
         first["right_index_proximal_joint.pos"] = 99.0
         client.send(wrist_line())
         time.sleep(0.02)
-        assert teleop.get_action()["right_index_proximal_joint.pos"] == pytest.approx(0.15)
+        assert teleop.get_action()["right_index_proximal_joint.pos"] == pytest.approx(expected_first)
 
         client.send(landmarks_line(posed))
+        expected_second = 0.3 * raw_target + 0.7 * expected_first
         wait_until(
-            lambda: teleop.get_action()["right_index_proximal_joint.pos"] > 0.2
+            lambda: teleop.get_action()["right_index_proximal_joint.pos"] > expected_second * 0.9
         )
-        assert teleop.get_action()["right_index_proximal_joint.pos"] == pytest.approx(0.255)
+        assert teleop.get_action()["right_index_proximal_joint.pos"] == pytest.approx(expected_second)
     finally:
         teleop.disconnect()
         client.close()

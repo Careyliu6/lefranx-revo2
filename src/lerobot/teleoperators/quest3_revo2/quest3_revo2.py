@@ -243,7 +243,10 @@ class Quest3Revo2(Teleoperator):
             current = retarget(
                 frame,
                 self._zero,
+                thumb_flexion_input_span_rad=self.config.thumb_flexion_input_span_rad,
                 thumb_input_span_rad=self.config.thumb_input_span_rad,
+                finger_flexion_input_span_rad=self.config.finger_flexion_input_span_rad,
+                output_range_scale=self.config.output_range_scale,
             )
             self._cached_action = self._ema.update(current)
             self._latest_landmark_ts_ns = landmark_ts_ns

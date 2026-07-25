@@ -20,4 +20,7 @@ class Quest3Revo2Config(TeleoperatorConfig):
     open_hand_flexion_threshold_rad: float = math.radians(15.0)
     calibration_std_threshold_rad: float = math.radians(2.0)
     ema_coefficient: float = 0.3
-    thumb_input_span_rad: float = math.radians(30.0)
+    thumb_flexion_input_span_rad: float = math.radians(90.0)
+    thumb_input_span_rad: float = math.radians(60.0)
+    finger_flexion_input_span_rad: float = math.radians(110.0)
+    output_range_scale: float = 0.9

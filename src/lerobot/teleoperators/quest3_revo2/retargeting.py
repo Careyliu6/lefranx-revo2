@@ -176,23 +176,35 @@ def retarget(
     frame: HandFrame,
     zero: Sequence[float],
     *,
-    thumb_input_span_rad: float = math.radians(30.0),
+    thumb_flexion_input_span_rad: float = math.radians(90.0),
+    thumb_input_span_rad: float = math.radians(60.0),
+    finger_flexion_input_span_rad: float = math.radians(110.0),
+    output_range_scale: float = 0.9,
 ) -> dict[str, float]:
-    """Subtract startup zero, map thumb adduction, and clip to URDF limits."""
+    """Map calibrated human-hand motion into a guarded fraction of Revo 2 travel."""
     if len(zero) != len(PUBLIC_ACTION_FIELDS) or not all(math.isfinite(value) for value in zero):
         raise ValueError("Calibration zero must contain six finite values")
-    if not math.isfinite(thumb_input_span_rad) or thumb_input_span_rad <= 0.0:
-        raise ValueError("thumb_input_span_rad must be finite and positive")
+    input_spans = (
+        thumb_flexion_input_span_rad,
+        thumb_input_span_rad,
+        finger_flexion_input_span_rad,
+        finger_flexion_input_span_rad,
+        finger_flexion_input_span_rad,
+        finger_flexion_input_span_rad,
+    )
+    if not all(math.isfinite(span) and span > 0.0 for span in input_spans):
+        raise ValueError("Retargeting input spans must be finite and positive")
+    if not math.isfinite(output_range_scale) or not 0.0 < output_range_scale <= 1.0:
+        raise ValueError("output_range_scale must be finite and in (0, 1]")
 
     current = calibration_quantities(frame)
     deltas = [value - offset for value, offset in zip(current, zero, strict=True)]
-    thumb_delta = math.atan2(math.sin(deltas[1]), math.cos(deltas[1]))
-    thumb_field = PUBLIC_ACTION_FIELDS[1]
-    thumb_upper = ACTIVE_JOINTS[PUBLIC_TO_URDF_JOINT[thumb_field]].limits[1]
-    deltas[1] = thumb_delta * thumb_upper / thumb_input_span_rad
+    deltas[1] = math.atan2(math.sin(deltas[1]), math.cos(deltas[1]))
 
     action: dict[str, float] = {}
-    for field, value in zip(PUBLIC_ACTION_FIELDS, deltas, strict=True):
+    for field, delta, input_span in zip(PUBLIC_ACTION_FIELDS, deltas, input_spans, strict=True):
         lower, upper = ACTIVE_JOINTS[PUBLIC_TO_URDF_JOINT[field]].limits
-        action[field] = min(max(value, lower), upper)
+        guarded_upper = lower + (upper - lower) * output_range_scale
+        value = lower + delta * (guarded_upper - lower) / input_span
+        action[field] = min(max(value, lower), guarded_upper)
     return action

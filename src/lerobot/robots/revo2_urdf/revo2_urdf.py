@@ -67,6 +67,14 @@ class Revo2URDFRobot(Robot):
             body_id = pybullet.loadURDF(str(packaged_urdf_path()), useFixedBase=True, physicsClientId=client_id)
             validate_urdf_metadata(packaged_urdf_path())
             joint_indices = validate_live_model(pybullet, client_id, body_id)
+            if self.config.use_gui:
+                pybullet.resetDebugVisualizerCamera(
+                    cameraDistance=0.35,
+                    cameraYaw=50.0,
+                    cameraPitch=-35.0,
+                    cameraTargetPosition=(0.0, 0.04, 0.08),
+                    physicsClientId=client_id,
+                )
         except Exception:
             pybullet.disconnect(physicsClientId=client_id)
             raise

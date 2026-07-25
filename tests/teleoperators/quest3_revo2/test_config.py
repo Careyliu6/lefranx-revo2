@@ -16,4 +16,7 @@ def test_config_has_exact_registered_type_and_production_defaults() -> None:
     assert config.open_hand_flexion_threshold_rad == math.radians(15.0)
     assert config.calibration_std_threshold_rad == math.radians(2.0)
     assert config.ema_coefficient == 0.3
-    assert config.thumb_input_span_rad == math.radians(30.0)
+    assert config.thumb_flexion_input_span_rad == math.radians(90.0)
+    assert config.thumb_input_span_rad == math.radians(60.0)
+    assert config.finger_flexion_input_span_rad == math.radians(110.0)
+    assert config.output_range_scale == 0.9

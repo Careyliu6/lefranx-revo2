@@ -25,35 +25,78 @@ def test_open_hand_retargets_to_zero_in_public_schema_order() -> None:
 
 
 @pytest.mark.parametrize(
-    ("finger", "field"),
+    ("finger", "field", "input_span_rad"),
     (
-        ("thumb", "right_thumb_proximal_joint.pos"),
-        ("index", "right_index_proximal_joint.pos"),
-        ("middle", "right_middle_proximal_joint.pos"),
-        ("ring", "right_ring_proximal_joint.pos"),
-        ("little", "right_pinky_proximal_joint.pos"),
+        ("thumb", "right_thumb_proximal_joint.pos", math.radians(90.0)),
+        ("index", "right_index_proximal_joint.pos", math.radians(110.0)),
+        ("middle", "right_middle_proximal_joint.pos", math.radians(110.0)),
+        ("ring", "right_ring_proximal_joint.pos", math.radians(110.0)),
+        ("little", "right_pinky_proximal_joint.pos", math.radians(110.0)),
     ),
 )
-def test_each_selected_flexion_channel_is_independent(finger: str, field: str) -> None:
+def test_each_selected_flexion_channel_is_independent(
+    finger: str,
+    field: str,
+    input_span_rad: float,
+) -> None:
     open_frame = make_open_frame()
     zero = calibration_quantities(open_frame)
 
     action = retarget(bend_finger(open_frame, finger, 0.6), zero)
 
-    assert action[field] == pytest.approx(0.6)
+    upper = ACTIVE_JOINTS[PUBLIC_TO_URDF_JOINT[field]].limits[1]
+    expected = 0.6 * upper * 0.9 / input_span_rad
+    assert action[field] == pytest.approx(expected)
     assert action == pytest.approx(
-        {candidate: 0.6 if candidate == field else 0.0 for candidate in PUBLIC_ACTION_FIELDS},
+        {candidate: expected if candidate == field else 0.0 for candidate in PUBLIC_ACTION_FIELDS},
         abs=1e-7,
     )
 
 
-def test_thirty_degree_thumb_inward_motion_maps_to_full_metacarpal_range() -> None:
+def test_sixty_degree_thumb_inward_motion_maps_to_guarded_metacarpal_range() -> None:
     open_frame = make_open_frame()
     zero = calibration_quantities(open_frame)
 
-    action = retarget(move_thumb_inward(open_frame, math.radians(30.0)), zero)
+    action = retarget(
+        move_thumb_inward(open_frame, math.radians(60.0)),
+        zero,
+        thumb_flexion_input_span_rad=math.radians(90.0),
+        finger_flexion_input_span_rad=math.radians(110.0),
+        thumb_input_span_rad=math.radians(60.0),
+        output_range_scale=0.9,
+    )
 
-    assert action["right_thumb_metacarpal_joint.pos"] == pytest.approx(1.57)
+    assert action["right_thumb_metacarpal_joint.pos"] == pytest.approx(1.57 * 0.9)
+
+
+@pytest.mark.parametrize(
+    ("finger", "field", "input_span_rad"),
+    (
+        ("thumb", "right_thumb_proximal_joint.pos", math.radians(90.0)),
+        ("index", "right_index_proximal_joint.pos", math.radians(110.0)),
+        ("middle", "right_middle_proximal_joint.pos", math.radians(110.0)),
+        ("ring", "right_ring_proximal_joint.pos", math.radians(110.0)),
+        ("little", "right_pinky_proximal_joint.pos", math.radians(110.0)),
+    ),
+)
+def test_full_human_flexion_maps_to_ninety_percent_robot_range(
+    finger: str,
+    field: str,
+    input_span_rad: float,
+) -> None:
+    open_frame = make_open_frame()
+
+    action = retarget(
+        bend_finger(open_frame, finger, input_span_rad),
+        calibration_quantities(open_frame),
+        thumb_flexion_input_span_rad=math.radians(90.0),
+        finger_flexion_input_span_rad=math.radians(110.0),
+        thumb_input_span_rad=math.radians(60.0),
+        output_range_scale=0.9,
+    )
+
+    upper = ACTIVE_JOINTS[PUBLIC_TO_URDF_JOINT[field]].limits[1]
+    assert action[field] == pytest.approx(upper * 0.9)
 
 
 def test_retargeting_ignores_wrist_pose_translation_and_orientation() -> None:
@@ -88,7 +131,7 @@ def test_retargeting_is_invariant_to_translation_rotation_and_reflection(transfo
     assert retarget(transformed_pose, calibration_quantities(transformed_open)) == pytest.approx(expected)
 
 
-def test_retargeting_clips_each_channel_to_authoritative_urdf_limits() -> None:
+def test_retargeting_clips_each_channel_to_guarded_urdf_limits() -> None:
     open_frame = make_open_frame()
     posed = move_thumb_inward(open_frame, math.radians(60.0))
     for finger in ("thumb", "index", "middle", "ring", "little"):
@@ -98,7 +141,7 @@ def test_retargeting_clips_each_channel_to_authoritative_urdf_limits() -> None:
 
     assert action == pytest.approx(
         {
-            field: ACTIVE_JOINTS[PUBLIC_TO_URDF_JOINT[field]].limits[1]
+            field: ACTIVE_JOINTS[PUBLIC_TO_URDF_JOINT[field]].limits[1] * 0.9
             for field in PUBLIC_ACTION_FIELDS
         }
     )

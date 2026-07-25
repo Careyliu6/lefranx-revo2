@@ -90,7 +90,7 @@ def _wait_for_nonzero_index_action(teleop: Quest3Revo2) -> dict[str, float]:
     deadline = time.monotonic() + 0.5
     while time.monotonic() < deadline:
         action = teleop.get_action()
-        if action["right_index_proximal_joint.pos"] > 0.1:
+        if action["right_index_proximal_joint.pos"] > 0.09:
             return action
         time.sleep(0.002)
     raise AssertionError("Retargeted index action did not arrive")
