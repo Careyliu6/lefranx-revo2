@@ -108,6 +108,7 @@ hopejr = ["lerobot[feetech]", "lerobot[pygame-dep]"]
 lekiwi = ["lerobot[feetech]", "pyzmq>=26.2.1"]
 kinematics = ["lerobot[placo-dep]"]
 quest3-revo2 = ["hand-tracking-sdk==1.1.0", "pybullet==3.2.7"]
+revo2 = ["bc-stark-sdk==2.0.2"]
 intelrealsense = [
     "pyrealsense2>=2.55.1.6486 ; sys_platform != 'darwin'",
     "pyrealsense2-macosx>=2.54 ; sys_platform == 'darwin'",
@@ -144,6 +145,7 @@ all = [
     "lerobot[lekiwi]",
     "lerobot[kinematics]",
     "lerobot[quest3-revo2]",
+    "lerobot[revo2]",
     "lerobot[intelrealsense]",
     "lerobot[pi0]",
     "lerobot[smolvla]",

@@ -68,6 +68,7 @@ from lerobot.robots import (  # noqa: F401
     hope_jr,
     koch_follower,
     make_robot_from_config,
+    revo2,
     revo2_urdf,
     so100_follower,
     so101_follower,
@@ -141,18 +142,23 @@ def teleoperate(cfg: TeleoperateConfig):
     teleop = make_teleoperator_from_config(cfg.teleop)
     robot = make_robot_from_config(cfg.robot)
 
-    teleop.connect()
-    robot.connect()
-
     try:
+        robot.connect()
+        teleop.connect()
         teleop_loop(teleop, robot, cfg.fps, display_data=cfg.display_data, duration=cfg.teleop_time_s)
     except KeyboardInterrupt:
         pass
     finally:
-        if cfg.display_data:
-            rr.rerun_shutdown()
-        teleop.disconnect()
-        robot.disconnect()
+        try:
+            if robot.is_connected:
+                robot.disconnect()
+        finally:
+            try:
+                if teleop.is_connected:
+                    teleop.disconnect()
+            finally:
+                if cfg.display_data:
+                    rr.rerun_shutdown()
 
 
 def main():

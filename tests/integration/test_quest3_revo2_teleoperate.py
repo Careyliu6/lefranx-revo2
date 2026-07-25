@@ -9,10 +9,13 @@ import threading
 import time
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from xml.etree import ElementTree
 
 import pytest
 
+from lerobot.robots.revo2 import Revo2Config, Revo2Robot
+from lerobot.robots.revo2.revo2 import radians_action_to_sdk_positions
 from lerobot.robots.revo2_urdf import Revo2URDFConfig, Revo2URDFRobot
 from lerobot.robots.revo2_urdf.model import PUBLIC_ACTION_FIELDS
 from lerobot.teleoperate import teleop_loop
@@ -22,6 +25,40 @@ from tests.teleoperators.quest3_revo2.conftest import bend_finger, landmarks_lin
 
 REPOSITORY_ROOT = Path(__file__).parents[2]
 WORKSPACE_ROOT = REPOSITORY_ROOT.parents[1]
+
+
+class _FakePhysicalRevo2SDK:
+    Baudrate = SimpleNamespace(Baud460800=object())
+    MotorState = SimpleNamespace(Stall=SimpleNamespace(int_value=2))
+
+    def __init__(self) -> None:
+        self.events: list[tuple] = []
+
+    async def modbus_open(self, port: str, baudrate: object) -> "_FakePhysicalRevo2Client":
+        self.events.append(("open", port, baudrate))
+        return _FakePhysicalRevo2Client(self)
+
+    async def modbus_close(self, client: "_FakePhysicalRevo2Client") -> None:
+        self.events.append(("close",))
+
+
+class _FakePhysicalRevo2Client:
+    def __init__(self, sdk: _FakePhysicalRevo2SDK) -> None:
+        self.sdk = sdk
+
+    async def get_motor_status(self, slave_id: int) -> SimpleNamespace:
+        self.sdk.events.append(("read", slave_id))
+        return SimpleNamespace(
+            positions=[0] * 6,
+            speeds=[0] * 6,
+            currents=[0] * 6,
+            states=[SimpleNamespace(int_value=0) for _ in range(6)],
+        )
+
+    async def set_finger_positions_and_speeds(
+        self, slave_id: int, positions: list[int], speeds: list[int]
+    ) -> None:
+        self.sdk.events.append(("write", slave_id, list(positions), list(speeds)))
 
 
 class _VirtualHTSClient:
@@ -101,11 +138,13 @@ def test_normal_teleoperate_import_registers_quest3_revo2_config_types(tmp_path)
 import sys
 
 sys.modules['hand_tracking_sdk'] = None
+sys.modules['bc_stark_sdk'] = None
 
 from lerobot.robots.config import RobotConfig
 from lerobot.teleoperators.config import TeleoperatorConfig
 import lerobot.teleoperate
 
+assert RobotConfig.get_choice_class('revo2').__name__ == 'Revo2Config'
 assert RobotConfig.get_choice_class('revo2_urdf').__name__ == 'Revo2URDFConfig'
 assert TeleoperatorConfig.get_choice_class('quest3_revo2').__name__ == 'Quest3Revo2Config'
 """
@@ -123,6 +162,15 @@ def test_factories_construct_exact_quest3_revo2_components(tmp_path) -> None:
 
     assert type(robot) is Revo2URDFRobot
     assert type(teleop) is Quest3Revo2
+
+
+def test_factory_constructs_physical_revo2_without_opening_modbus(tmp_path) -> None:
+    from lerobot.robots.utils import make_robot_from_config
+
+    robot = make_robot_from_config(Revo2Config(calibration_dir=tmp_path))
+
+    assert type(robot) is Revo2Robot
+    assert not robot.is_connected
 
 
 def test_teleop_loop_passes_real_quest_retargeted_schema_to_direct_revo2(tmp_path) -> None:
@@ -155,14 +203,50 @@ def test_teleop_loop_passes_real_quest_retargeted_schema_to_direct_revo2(tmp_pat
         client.close()
 
 
+def test_synthetic_quest_landmarks_pass_through_50hz_physical_action_chain(tmp_path) -> None:
+    sdk = _FakePhysicalRevo2SDK()
+    robot = Revo2Robot(Revo2Config(calibration_dir=tmp_path), sdk_module=sdk)
+    teleop = Quest3Revo2(
+        Quest3Revo2Config(
+            host="127.0.0.1",
+            port=_unused_local_port(),
+            landmark_stale_threshold_s=0.5,
+            connect_calibration_timeout_s=1.0,
+            min_stable_calibration_duration_s=0.01,
+            min_new_landmark_frames=2,
+        )
+    )
+
+    robot.connect()
+    client = _connect_with_open_hand_calibration(teleop)
+    try:
+        client.send(landmarks_line(bend_finger(make_open_frame(), "index", 0.5)))
+        expected_action = _wait_for_nonzero_index_action(teleop)
+
+        teleop_loop(teleop, robot, fps=50, duration=0.0)
+
+        assert sdk.events[-1] == (
+            "write",
+            127,
+            radians_action_to_sdk_positions(expected_action),
+            [500] * 6,
+        )
+    finally:
+        robot.disconnect()
+        teleop.disconnect()
+        client.close()
+
+
 def test_quest3_revo2_extra_and_wheel_are_self_contained(tmp_path) -> None:
     metadata = (REPOSITORY_ROOT / "pyproject.toml").read_text()
     assert re.search(
         r'^quest3-revo2 = \["hand-tracking-sdk==1\.1\.0", "pybullet==3\.2\.7"\]$', metadata, flags=re.MULTILINE
     )
+    assert re.search(r'^revo2 = \["bc-stark-sdk==2\.0\.2"\]$', metadata, flags=re.MULTILINE)
     all_extra = re.search(r"^all = \[(?P<contents>.*?)^\]$", metadata, flags=re.MULTILINE | re.DOTALL)
     assert all_extra is not None
     assert '"lerobot[quest3-revo2]"' in all_extra.group("contents")
+    assert '"lerobot[revo2]"' in all_extra.group("contents")
 
     wheel_dir = tmp_path / "wheel"
     try:
@@ -218,14 +302,21 @@ assert all(not Path(path).resolve().is_relative_to(workspace) for path in sys.pa
 
 import lerobot
 assert Path(lerobot.__file__).resolve().is_relative_to(unpacked)
+from lerobot.robots.config import RobotConfig
 from lerobot.teleoperators.config import TeleoperatorConfig
+sys.modules['bc_stark_sdk'] = None
 import lerobot.teleoperate
 
 assert Path(lerobot.teleoperate.__file__).resolve().is_relative_to(unpacked)
+assert RobotConfig.get_choice_class('revo2').__name__ == 'Revo2Config'
 assert TeleoperatorConfig.get_choice_class('quest3_revo2').__name__ == 'Quest3Revo2Config'
 assert 'hand_tracking_sdk' not in sys.modules
+assert sys.modules['bc_stark_sdk'] is None
+from lerobot.robots.revo2 import Revo2Config, Revo2Robot
 from lerobot.robots.revo2_urdf import Revo2URDFConfig, Revo2URDFRobot
 
+physical_robot = Revo2Robot(Revo2Config())
+assert not physical_robot.is_connected
 robot = Revo2URDFRobot(Revo2URDFConfig(use_gui=False))
 robot.connect()
 assert set(robot.get_observation()) == {{
