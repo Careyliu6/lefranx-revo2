@@ -2,9 +2,9 @@
 
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from importlib import import_module
-from typing import Any, Sequence
+from typing import Any
 
 from lerobot.errors import DeviceAlreadyConnectedError, DeviceNotConnectedError
 

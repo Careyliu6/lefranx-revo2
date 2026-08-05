@@ -1,6 +1,6 @@
 """Pinned Revo 2 right-hand URDF schema and validation helpers."""
 
-import xml.etree.ElementTree as ET
+import xml.etree.ElementTree as ET  # nosec B405 - only the packaged, pinned URDF is parsed
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -114,7 +114,7 @@ def _parse_joint_metadata(joint: ET.Element) -> JointMetadata:
 
 def validate_urdf_metadata(urdf_path: Path) -> ValidatedModel:
     """Reject a URDF whose pinned active or mimic metadata has changed."""
-    root = ET.parse(urdf_path).getroot()
+    root = ET.parse(urdf_path).getroot()  # nosec B314 - urdf_path is an internal packaged asset
     joints = {joint.attrib["name"]: joint for joint in root.findall("joint")}
 
     active_joints: dict[str, JointMetadata] = {}

@@ -3,8 +3,9 @@
 import asyncio
 import gc
 import traceback
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any
 
 _BAUDRATE_ENUM_NAMES = {
     19200: "Baud19200",
