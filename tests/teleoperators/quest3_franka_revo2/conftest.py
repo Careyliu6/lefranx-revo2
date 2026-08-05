@@ -2,6 +2,7 @@ import math
 import threading
 from collections import deque
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -159,6 +160,9 @@ ACTION_FIELDS = tuple(
 )
 MEASURED_ARM = tuple(float(value) for value in HOME_POSITION)
 MEASURED_HAND = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6)
+TEST_DESK_PROFILE_PATH = (
+    Path(__file__).resolve().parent / "fixtures" / "revo2_right_lsr.json"
+)
 
 
 def offset_wrist_pose(
@@ -351,7 +355,10 @@ def make_composite(
         return stream
 
     teleop = Quest3FrankaRevo2(
-        Quest3FrankaRevo2Config(id="test-composite"),
+        Quest3FrankaRevo2Config(
+            id="test-composite",
+            desk_profile_path=TEST_DESK_PROFILE_PATH,
+        ),
         _stream_factory=stream_factory,
         _ik_adapter_factory=lambda: resolved_ik,
         _pause_key_source_factory=lambda: resolved_pause_key_source,

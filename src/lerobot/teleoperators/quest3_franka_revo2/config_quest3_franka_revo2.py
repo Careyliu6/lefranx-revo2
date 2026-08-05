@@ -29,9 +29,7 @@ from .timing import STALE_NS
 
 QUEST_HOST = "127.0.0.1"
 QUEST_PORT = 8001
-DESK_PROFILE_PATH = Path(
-    "/home/ubuntu/scince_manipulation/lefranx_revo2_ws/configs/Revo2_right_lsr.endeffector-profile.json"
-)
+DESK_PROFILE_PATH = Path("configs/Revo2_right_lsr.endeffector-profile.json")
 CONNECT_CALIBRATION_TIMEOUT_S = 30.0
 MIN_STABLE_CALIBRATION_DURATION_S = 0.5
 MIN_NEW_LANDMARK_FRAMES = 20
@@ -118,11 +116,8 @@ class Quest3FrankaRevo2Config(TeleoperatorConfig):
             raise ValueError(f"host is locked to {QUEST_HOST!r}")
         _require_locked_number("port", self.port, QUEST_PORT)
         if not isinstance(self.desk_profile_path, Path):
-            raise TypeError("desk_profile_path must be an absolute pathlib.Path")
-        if not self.desk_profile_path.is_absolute():
-            raise ValueError("desk_profile_path must be absolute")
-        if self.desk_profile_path != DESK_PROFILE_PATH:
-            raise ValueError(f"desk_profile_path is locked to {DESK_PROFILE_PATH}")
+            raise TypeError("desk_profile_path must be a pathlib.Path")
+        self.desk_profile_path = self.desk_profile_path.resolve()
 
         for field, expected in (
             ("component_stale_threshold_s", STALE_NS / 1e9),

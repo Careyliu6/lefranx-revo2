@@ -12,15 +12,19 @@ def _config():
     return importlib.import_module("lerobot.teleoperators.quest3_franka_revo2.config_quest3_franka_revo2")
 
 
-def test_config_locks_the_single_endpoint_and_defaults_to_the_approved_profile():
+def test_config_locks_the_single_endpoint_and_resolves_profile_from_working_directory(
+    monkeypatch,
+    tmp_path,
+):
     config_module = _config()
+    monkeypatch.chdir(tmp_path)
 
     config = config_module.Quest3FrankaRevo2Config()
 
     assert config.host == "127.0.0.1"
     assert config.port == 8001
-    assert config.desk_profile_path == Path(
-        "/home/ubuntu/scince_manipulation/lefranx_revo2_ws/configs/Revo2_right_lsr.endeffector-profile.json"
+    assert config.desk_profile_path == (
+        tmp_path / "configs" / "Revo2_right_lsr.endeffector-profile.json"
     )
     assert config.component_stale_threshold_s == 0.25
     assert config.connect_calibration_timeout_s == 30.0
@@ -55,6 +59,14 @@ def test_config_locks_the_single_endpoint_and_defaults_to_the_approved_profile()
         math.pi,
         0.0,
     )
+
+
+def test_config_accepts_an_explicit_absolute_desk_profile_path(tmp_path):
+    profile_path = tmp_path / "deployment" / "profile.json"
+
+    config = _config().Quest3FrankaRevo2Config(desk_profile_path=profile_path)
+
+    assert config.desk_profile_path == profile_path
 
 
 NUMERIC_LOCKS = {
@@ -124,8 +136,7 @@ def test_resume_tolerances_reject_nearby_unlocked_values(field, bad_value):
         {"host": 127},
         {"port": True},
         {"port": 9000},
-        {"desk_profile_path": Path("relative.json")},
-        {"desk_profile_path": Path("/tmp/another-profile.json")},
+        {"desk_profile_path": "profile.json"},
         {"ik_joint_weights": (2.0,) * 6},
         {"ik_joint_weights": (2.0, 2.0, 1.0, 1.0, 1.0, 1.0, True)},
         {"ik_joint_weights": (2.0, 2.0, 1.0, 1.0, 1.0, 1.0, math.nan)},

@@ -314,20 +314,16 @@ print(bridge.__file__)
         text=True,
     )
 
-    expected_root = Path(
-        "/home/ubuntu/scince_manipulation/lefranx_revo2_ws/src/franka_xhand_teleoperator"
-    ).resolve()
     assert completed.returncode == 0, completed.stderr
-    assert Path(completed.stdout.strip()).resolve().is_relative_to(expected_root)
+    assert Path(completed.stdout.strip()).resolve().parent.name == "franka_revo2_teleoperator"
 
 
 def test_real_adapter_solves_all_twenty_fixtures_over_the_full_fr3_q7_range():
     ik = _ik()
     bridge = ik.load_weighted_ik_bridge()
-    fixture_namespace = runpy.run_path(
-        "/home/ubuntu/scince_manipulation/lefranx_revo2_ws/"
-        "src/franka_xhand_teleoperator/tests/test_weighted_ik_bridge.py"
-    )
+    bridge_root = Path(bridge.__file__).resolve().parent
+    assert bridge_root.name == "franka_revo2_teleoperator"
+    fixture_namespace = runpy.run_path(bridge_root / "tests/test_weighted_ik_bridge.py")
     fixtures = fixture_namespace["INTERIOR_Q_SAMPLES"]
     f_t_ee = _rz(-math.pi / 2.0, (0.0, 0.0, 0.029))
     adapter = ik.WeightedIKAdapter(bridge=bridge)

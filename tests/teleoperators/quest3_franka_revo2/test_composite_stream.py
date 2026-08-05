@@ -9,6 +9,7 @@ from hand_tracking_sdk import HandSide, TransportClosedError, TransportDisconnec
 
 from lerobot.teleoperators.teleoperator import TeleoperationExitRequested
 from tests.teleoperators.quest3_franka_revo2.conftest import (
+    TEST_DESK_PROFILE_PATH,
     FakeIKAdapter,
     FakePauseKeySource,
     expected_action,
@@ -104,7 +105,10 @@ def test_real_localhost_owner_rebinds_two_clients_and_exits_from_third_generatio
     ik = FakeIKAdapter()
     pause_key_source = FakePauseKeySource()
     teleop = Quest3FrankaRevo2(
-        Quest3FrankaRevo2Config(id="localhost-composite"),
+        Quest3FrankaRevo2Config(
+            id="localhost-composite",
+            desk_profile_path=TEST_DESK_PROFILE_PATH,
+        ),
         _ik_adapter_factory=lambda: ik,
         _pause_key_source_factory=lambda: pause_key_source,
         _monotonic_ns=clock,

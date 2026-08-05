@@ -56,6 +56,7 @@ from tests.robots.franka_fer.test_franka_fer import (
     _state_line,
 )
 from tests.teleoperators.quest3_franka_revo2.conftest import (
+    TEST_DESK_PROFILE_PATH,
     FakePauseKeySource,
     offset_wrist_pose,
     profile_f_t_ee,
@@ -68,9 +69,6 @@ from tests.teleoperators.quest3_revo2.conftest import (
     wrist_line,
 )
 
-LOCAL_IK_ROOT = Path(
-    "/home/ubuntu/scince_manipulation/lefranx_revo2_ws/src/franka_xhand_teleoperator"
-).resolve()
 _NORMAL = object()
 _REAL_DEADLINE_S = 12.0
 
@@ -248,7 +246,8 @@ def test_full_localhost_composite_teleoperate_exits_and_releases_every_owner(
     tmp_path,
 ) -> None:
     weighted_ik_bridge = importlib.import_module("weighted_ik_bridge")
-    assert Path(weighted_ik_bridge.__file__).resolve().is_relative_to(LOCAL_IK_ROOT)
+    bridge_root = Path(weighted_ik_bridge.__file__).resolve().parent
+    assert bridge_root.name == "franka_revo2_teleoperator"
 
     robot_base_module = importlib.import_module("lerobot.robots.robot")
     monkeypatch.setattr(
@@ -257,7 +256,9 @@ def test_full_localhost_composite_teleoperate_exits_and_releases_every_owner(
         tmp_path / "calibration",
     )
     robot_config = FrankaRevo2Config()
-    teleop_config = Quest3FrankaRevo2Config()
+    teleop_config = Quest3FrankaRevo2Config(
+        desk_profile_path=TEST_DESK_PROFILE_PATH,
+    )
     robot = make_robot_from_config(robot_config)
     factory_probe = make_teleoperator_from_config(teleop_config)
 

@@ -1,0 +1,10 @@
+{
+  "id": "13db9cce-8b37-11f1-8001-0030593c2c48",
+  "name": "Revo2_right_lsr",
+  "inertial": {},
+  "tcp": {
+    "rotation": { "pitch": 0.0, "roll": 0.0, "yaw": -1.5707963267948966 },
+    "translation": { "x": 0.0, "y": 0.0, "z": 0.029 }
+  },
+  "deviceId": "ee-no-gripper"
+}
