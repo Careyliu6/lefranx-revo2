@@ -68,10 +68,16 @@ from lerobot.robots import (  # noqa: F401
     hope_jr,
     koch_follower,
     make_robot_from_config,
+    revo2,
+    revo2_urdf,
     so100_follower,
     so101_follower,
 )
+from lerobot.robots.franka_fer.franka_fer_config import FrankaFERConfig  # noqa: F401
+from lerobot.robots.franka_revo2.config_franka_revo2 import FrankaRevo2Config  # noqa: F401
 from lerobot.teleoperators import (  # noqa: F401
+    RobotAwareTeleoperator,
+    TeleoperationExitRequested,
     Teleoperator,
     TeleoperatorConfig,
     bi_so100_leader,
@@ -82,6 +88,10 @@ from lerobot.teleoperators import (  # noqa: F401
     so100_leader,
     so101_leader,
 )
+from lerobot.teleoperators.quest3_franka_revo2.config_quest3_franka_revo2 import (  # noqa: F401
+    Quest3FrankaRevo2Config,
+)
+from lerobot.teleoperators.quest3_revo2.config_quest3_revo2 import Quest3Revo2Config  # noqa: F401
 from lerobot.utils.robot_utils import busy_wait
 from lerobot.utils.utils import init_logging, move_cursor_up
 from lerobot.utils.visualization_utils import _init_rerun, log_rerun_data
@@ -139,18 +149,25 @@ def teleoperate(cfg: TeleoperateConfig):
     teleop = make_teleoperator_from_config(cfg.teleop)
     robot = make_robot_from_config(cfg.robot)
 
-    teleop.connect()
-    robot.connect()
-
     try:
+        robot.connect()
+        if isinstance(teleop, RobotAwareTeleoperator):
+            teleop.bind_robot(robot)
+        teleop.connect()
         teleop_loop(teleop, robot, cfg.fps, display_data=cfg.display_data, duration=cfg.teleop_time_s)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, TeleoperationExitRequested):
         pass
     finally:
-        if cfg.display_data:
-            rr.rerun_shutdown()
-        teleop.disconnect()
-        robot.disconnect()
+        try:
+            if robot.is_connected:
+                robot.disconnect()
+        finally:
+            try:
+                if teleop.is_connected:
+                    teleop.disconnect()
+            finally:
+                if cfg.display_data:
+                    rr.rerun_shutdown()
 
 
 def main():

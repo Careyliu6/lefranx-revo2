@@ -173,3 +173,10 @@ outputs/
 
 # Dev folders
 .cache/*
+
+# Local AI agent instructions and work artifacts
+/AGENTS.md
+/CLAUDE.md
+/GEMINI.md
+/.superpowers/
+/docs/superpowers/

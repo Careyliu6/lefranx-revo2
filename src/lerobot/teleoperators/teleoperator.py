@@ -15,7 +15,7 @@
 import abc
 import builtins
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import draccus
 
@@ -23,6 +23,22 @@ from lerobot.constants import HF_LEROBOT_CALIBRATION, TELEOPERATORS
 from lerobot.motors.motors_bus import MotorCalibration
 
 from .config import TeleoperatorConfig
+
+if TYPE_CHECKING:
+    from lerobot.robots import Robot
+
+
+class TeleoperationExitRequested(Exception):  # noqa: N818
+    """Signal an intentional request to end the active teleoperation session."""
+
+
+class RobotAwareTeleoperator(abc.ABC):
+    """A teleoperator that requires the session's connected Robot instance."""
+
+    @abc.abstractmethod
+    def bind_robot(self, robot: "Robot") -> None:
+        """Bind the Robot already connected by the teleoperation session."""
+        pass
 
 
 class Teleoperator(abc.ABC):

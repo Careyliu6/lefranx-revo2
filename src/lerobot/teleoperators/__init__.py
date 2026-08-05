@@ -15,5 +15,5 @@
 # limitations under the License.
 
 from .config import TeleoperatorConfig
-from .teleoperator import Teleoperator
+from .teleoperator import RobotAwareTeleoperator, TeleoperationExitRequested, Teleoperator
 from .utils import make_teleoperator_from_config

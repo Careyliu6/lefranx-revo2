@@ -65,5 +65,13 @@ def make_teleoperator_from_config(config: TeleoperatorConfig) -> Teleoperator:
         from .bi_so100_leader import BiSO100Leader
 
         return BiSO100Leader(config)
+    elif config.type == "quest3_revo2":
+        from .quest3_revo2.quest3_revo2 import Quest3Revo2
+
+        return Quest3Revo2(config)
+    elif config.type == "quest3_franka_revo2":
+        from .quest3_franka_revo2.quest3_franka_revo2 import Quest3FrankaRevo2
+
+        return Quest3FrankaRevo2(config)
     else:
         raise ValueError(config.type)
