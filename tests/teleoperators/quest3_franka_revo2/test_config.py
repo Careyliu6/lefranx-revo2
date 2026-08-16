@@ -23,9 +23,7 @@ def test_config_locks_the_single_endpoint_and_resolves_profile_from_working_dire
 
     assert config.host == "127.0.0.1"
     assert config.port == 8001
-    assert config.desk_profile_path == (
-        tmp_path / "configs" / "Revo2_right_lsr.endeffector-profile.json"
-    )
+    assert config.desk_profile_path == (tmp_path / "configs" / "Revo2_right_lsr.endeffector-profile.json")
     assert config.component_stale_threshold_s == 0.25
     assert config.connect_calibration_timeout_s == 30.0
     assert config.min_stable_calibration_duration_s == 0.5
